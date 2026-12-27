@@ -1,10 +1,10 @@
 import AppKit
 
-/// Puts the window in front in or out of full screen.
+/// Makes the window in front bigger (full screen, or maximized if `instant`) or puts it back.
 enum FullScreen {
     private static let attribute = "AXFullScreen"
 
-    static func set(_ on: Bool) {
+    static func set(_ on: Bool, instant: Bool) {
         guard let app = NSWorkspace.shared.frontmostApplication else { return }
         let ax = AXUIElementCreateApplication(app.processIdentifier)
         AXUIElementSetMessagingTimeout(ax, 0.5)
@@ -15,11 +15,19 @@ enum FullScreen {
                 candidates.append(v as! AXUIElement)
             }
         }
+        if on, instant, let w = candidates.first {
+            guard axValue(w, attribute, as: Bool.self) != true else { return }
+            let ok = Maximize.fill(w, app: ax)
+            log.notice("maximize: ok=\(ok, privacy: .public)")
+            return
+        }
         // Some apps (such as video players) don't report a focused window while full screen.
         // Only look wider when leaving, so going in never picks a window you aren't using.
         if !on { candidates += axValue(ax, kAXWindowsAttribute, as: [AXUIElement].self) ?? [] }
         let what = on ? "enter" : "leave"
         guard let w = candidates.first(where: { axValue($0, attribute, as: Bool.self) == !on }) else {
+            // Not in full screen, so put back a maximized window if there is one.
+            if !on, let f = candidates.first, Maximize.restore(f, app: ax) { log.notice("maximize: restored"); return }
             log.notice("full screen: nothing to \(what, privacy: .public)")
             return
         }

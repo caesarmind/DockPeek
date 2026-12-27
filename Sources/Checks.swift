@@ -64,6 +64,11 @@ func runChecks() {
     check(held(true, 3) == [false, false, false, false], "three-finger Mission Control passes")
     check(held(false, 4) == [false, false, false, false], "four-finger desktop swipe passes")
     check(held(true, 4, false) == [false, false, false, false], "passes when off or in Mission Control")
+    let two = [(full: CGRect(x: 0, y: 0, width: 1470, height: 956), usable: CGRect(x: 0, y: 33, width: 1470, height: 850)),
+               (full: CGRect(x: 1470, y: -200, width: 1920, height: 1080), usable: CGRect(x: 1470, y: -175, width: 1920, height: 1055))]
+    check(Maximize.area(for: CGRect(x: 100, y: 100, width: 600, height: 400), screens: two) == two[0].usable, "maximizes on its own screen")
+    check(Maximize.area(for: CGRect(x: 1300, y: 100, width: 900, height: 400), screens: two) == two[1].usable, "straddling window uses the screen with most of it")
+    check(Maximize.near(two[0].usable, two[0].usable.insetBy(dx: 5, dy: 10)) && !Maximize.near(two[0].usable, two[0].usable.insetBy(dx: 60, dy: 0)), "recognises a maximized window")
     let mc = MissionControlWatcher()
     check(!mc.isBusy, "Mission Control closed at start")
     mc.changed(open: true); check(mc.isBusy, "swipe down ignored in Mission Control")

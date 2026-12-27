@@ -5,6 +5,7 @@ A small Mac menu bar app that makes switching windows on macOS easier, with habi
 - **Dock click shows all windows.** Click an app that has two or more windows and pick the one you want. Apps with one window open as usual.
 - **Swipe between ordinary windows** (experimental). Swipe left or right with three or four fingers, then lift to open the highlighted window. If you have a second desktop or a full-screen app, DockPeek leaves the swipe to macOS.
 - **Full screen with four fingers.** Swipe up with four fingers to make the window in front full screen, and down to leave. Three fingers up still opens Mission Control.
+- **Maximize instantly** (off until you turn it on). Makes the same four-finger swipe fill the screen right away, like Windows, instead of using macOS full screen and its animation. The menu bar and Dock stay visible.
 
 Each can be switched off from the menu bar icon.
 

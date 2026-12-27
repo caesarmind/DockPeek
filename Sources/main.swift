@@ -19,7 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         swipe.onVertical = { [weak self] up in
             guard let self, !self.missionControl.isBusy else { return }
             // Off the gesture callback, so a slow app can't hold up input.
-            DispatchQueue.main.async { FullScreen.set(up) }
+            DispatchQueue.main.async { FullScreen.set(up, instant: UserDefaults.standard.bool(forKey: "instantMaximize")) }
         }
         swipe.onBegin = { [weak self] in self?.picker.dismiss() }
         AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
@@ -49,6 +49,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add("Show Windows on Dock Click", #selector(toggle), on: tap.enabled)
         add("Swipe Between Windows", #selector(toggleSwipe), on: swipe.enabled)
         add("Four Fingers Up/Down for Full Screen", #selector(toggleFullScreen), on: swipe.fullScreenEnabled)
+        let instant = NSMenuItem(title: "Maximize Instantly Instead", action: swipe.fullScreenEnabled ? #selector(toggleInstant) : nil, keyEquivalent: "")
+        instant.target = self; instant.indentationLevel = 1
+        instant.state = UserDefaults.standard.bool(forKey: "instantMaximize") ? .on : .off
+        instant.toolTip = "Fills the screen without the full-screen animation. The menu bar and Dock stay visible."
+        m.addItem(instant)
         add("Launch at Login", #selector(login), on: SMAppService.mainApp.status == .enabled)
         m.addItem(.separator())
         add("Quit DockPeek", #selector(quit))
@@ -61,6 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func toggle() { tap.enabled.toggle(); UserDefaults.standard.set(tap.enabled, forKey: "enabled"); picker.dismiss(); sync() }
     @objc func toggleSwipe() { swipe.enabled.toggle(); UserDefaults.standard.set(swipe.enabled, forKey: "swipe"); sync() }
     @objc func toggleFullScreen() { swipe.fullScreenEnabled.toggle(); UserDefaults.standard.set(swipe.fullScreenEnabled, forKey: "fullScreenSwipe"); sync() }
+    @objc func toggleInstant() { UserDefaults.standard.set(!UserDefaults.standard.bool(forKey: "instantMaximize"), forKey: "instantMaximize") }
     @objc func login() {
         do { SMAppService.mainApp.status == .enabled ? try SMAppService.mainApp.unregister() : try SMAppService.mainApp.register() }
         catch { NSApp.activate(); NSAlert(error: error).runModal() }
