@@ -1,0 +1,39 @@
+# Builds DockPeek from this repository and publishes it when a version tag is pushed.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write      # publish the release
+  id-token: write      # sign the build record
+  attestations: write  # store the build record
+jobs:
+  release:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and check
+        run: |
+          ./build.sh
+          DockPeek.app/Contents/MacOS/DockPeek --check
+          codesign --verify --strict DockPeek.app
+          if otool -L DockPeek.app/Contents/MacOS/DockPeek | tail -n +2 | grep -vE '^[[:space:]]+(/System/Library/|/usr/lib/)'; then
+            echo "Links to something that isn't part of macOS"; exit 1
+          fi
+          ditto -c -k --keepParent DockPeek.app DockPeek.zip
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: DockPeek.zip
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<N
+          For Apple silicon Macs with macOS 14 or later. Built by GitHub from this repository's code.
+
+          macOS blocks the first launch because the app isn't notarized by Apple. See [how to install](https://github.com/$GITHUB_REPOSITORY#install).
+
+          SHA-256 of DockPeek.zip: \`$(shasum -a 256 DockPeek.zip | cut -d' ' -f1)\`
+          N
+          gh release create "$GITHUB_REF_NAME" DockPeek.zip --verify-tag --title "DockPeek ${GITHUB_REF_NAME#v}" --notes-file notes.md

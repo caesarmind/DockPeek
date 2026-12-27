@@ -7,6 +7,25 @@ A small Mac menu bar app that brings two Windows-style habits to macOS:
 
 Both can be switched off from the menu bar icon.
 
+## Install
+
+You need an Apple silicon Mac (M1 or later) with macOS 14 or later. It has only been tried on macOS 27.
+
+1. **[Download DockPeek.zip](https://github.com/caesarmind/DockPeek/releases/latest/download/DockPeek.zip)** and open it to unzip.
+2. Drag **DockPeek** into your **Applications** folder and open it.
+3. macOS will block it the first time, because the app isn't notarized by Apple (that needs a paid developer account). If you're happy to trust it, go to System Settings → Privacy & Security, scroll down, and click **Open Anyway**.
+4. Turn on **DockPeek** in System Settings → Privacy & Security → **Accessibility**.
+
+If you'd rather not trust a download, [build it yourself](#build-it-yourself).
+
+### Where the download comes from
+
+GitHub builds it from the code in this repository, using [this public script](.github/workflows/release.yml), and records which code it was built from. With the [GitHub command-line tool](https://cli.github.com), you can check that your download matches:
+
+```bash
+gh attestation verify DockPeek.zip --repo caesarmind/DockPeek
+```
+
 ## Third-party software: none
 
 DockPeek contains no third-party code, packages, SDKs, analytics or trackers. It is plain Swift, compiled with Apple's own tools, and links only to libraries that come with macOS:
@@ -53,9 +72,9 @@ These are powerful permissions, so here is what DockPeek does with them:
 
 The code is short enough to read in one sitting. Start with [ClickTap.swift](Sources/ClickTap.swift) for clicks and [Swipe.swift](Sources/Swipe.swift) for gestures.
 
-## Build and run
+## Build it yourself
 
-You need an Apple silicon Mac with macOS 14 or later, and Apple's Command Line Tools (`xcode-select --install`). It has only been tried on macOS 27.
+You need Apple's Command Line Tools (`xcode-select --install`).
 
 ```bash
 ./build.sh
@@ -67,7 +86,7 @@ open DockPeek.app
 
 Then turn on DockPeek in System Settings → Privacy & Security → Accessibility.
 
-There is no ready-made download: you build it from the code you can see. The app is signed only for local use and isn't notarized by Apple. After each rebuild, macOS needs you to allow it again. If the switch is on but nothing happens, clear the old entry and reopen the app:
+After each rebuild or update, macOS needs you to allow it again. If the switch is on but nothing happens, clear the old entry and reopen the app:
 
 ```bash
 tccutil reset Accessibility local.dockpeek.app
