@@ -1,11 +1,12 @@
 # DockPeek
 
-A small Mac menu bar app that brings two Windows-style habits to macOS:
+A small Mac menu bar app that makes switching windows on macOS easier, with habits borrowed from Windows:
 
 - **Dock click shows all windows.** Click an app that has two or more windows and pick the one you want. Apps with one window open as usual.
 - **Swipe between ordinary windows** (experimental). Swipe left or right with three or four fingers, then lift to open the highlighted window. If you have a second desktop or a full-screen app, DockPeek leaves the swipe to macOS.
+- **Full screen with four fingers.** Swipe up with four fingers to make the window in front full screen, and down to leave. Three fingers up still opens Mission Control.
 
-Both can be switched off from the menu bar icon.
+Each can be switched off from the menu bar icon.
 
 ## Install
 
@@ -66,7 +67,7 @@ These are powerful permissions, so here is what DockPeek does with them:
 - **Internet:** it has no networking code and sends nothing anywhere.
 - **Keyboard:** it doesn't listen for key presses.
 - **Clicks:** it sees left and right mouse clicks. It only takes over plain left clicks on Dock icons of apps with two or more windows.
-- **Gestures:** it reads finger positions to recognise a swipe. It can't block or change gestures.
+- **Gestures:** it reads finger positions to recognise a swipe. The only Mac gesture it holds back is four fingers up or down, and you can turn that off.
 - **Previews:** they're kept in memory only and disappear when you quit.
 - **Saved to disk:** only its on/off settings. Its log entries record counts, such as the number of windows, and never window titles.
 
@@ -100,6 +101,8 @@ DockPeek.app/Contents/MacOS/DockPeek --check
 
 ## Known limits
 
+- The full-screen swipe only works for normal macOS full screen, the kind the green button gives. Some games use their own.
+- While it's on, four fingers up no longer opens Mission Control. Use three.
 - Windows on other desktops or in full screen may be missing from the list.
 - The swipe skips minimized and hidden windows.
 

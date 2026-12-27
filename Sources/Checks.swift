@@ -23,12 +23,19 @@ func runChecks() {
     check(PickerLayout.side(icon: CGRect(x: 5, y: 400, width: 50, height: 50), screen: screen) == .left, "left Dock")
     check(PickerLayout.side(icon: CGRect(x: 1225, y: 400, width: 50, height: 50), screen: screen) == .right, "right Dock")
     // Swipes: fingers move together by `dx`, `dy` in small increments, then lift.
+    var downs = 0, ups = 0
     func swipe(_ dx: CGFloat, _ dy: CGFloat = 0, fingers: Int = 3) -> (steps: Int, finished: Bool) {
+        downs = 0; ups = 0
         var t = SwipeTracker(), total = 0, done = false
         for k in 0...40 {
             let f = CGFloat(k) / 40
             let p = Dictionary(uniqueKeysWithValues: (0..<fingers).map { ($0, CGPoint(x: 0.4 + CGFloat($0) * 0.1 + dx * f, y: 0.5 + dy * f)) })
-            if case .step(let s) = t.update(p) { total += s }
+            switch t.update(p) {
+            case .step(let s): total += s
+            case .down: downs += 1
+            case .up: ups += 1
+            default: break
+            }
         }
         for left in [2, 1, 0] where t.update(Dictionary(uniqueKeysWithValues: (0..<left).map { ($0, CGPoint(x: 0.5, y: 0.5)) })) == .finish { done = true }
         return (total, done)
@@ -40,6 +47,27 @@ func runChecks() {
     check(swipe(-0.55) == (3, true), "long swipe moves several windows")
     check(swipe(-0.03) == (0, false), "small wobble ignored")
     check(swipe(0.02, 0.4) == (0, false), "swipe up left to Mission Control")
+    check(downs == 0 && ups == 0, "three fingers up left to Mission Control")
+    check(swipe(0.02, -0.4, fingers: 4) == (0, false) && downs == 1 && ups == 0, "four fingers down fires exactly once")
+    check(swipe(0.02, 0.4, fingers: 4) == (0, false) && ups == 1 && downs == 0, "four fingers up fires exactly once")
+    check(swipe(0, -0.4) == (0, false) && downs == 0, "three fingers down does nothing")
+    check(swipe(0, -0.12, fingers: 4) == (0, false) && downs == 0, "short pull ignored")
+    check(swipe(0, -0.4, fingers: 2) == (0, false) && downs == 0, "two-finger scroll down ignored")
+    check(swipe(0, -0.4, fingers: 5) == (0, false) && downs == 0, "five fingers down ignored")
+    check(swipe(-0.3, -0.1).steps > 0 && downs == 0, "sideways swipe never leaves full screen")
+    func held(_ v: Bool, _ f: Int, _ ok: Bool = true) -> [Bool] {
+        var g = SwipeGate() // the finger count drops as the hand lifts, which must not change the decision
+        return [g.hold(phase: 1, vertical: v, fingers: f, allowed: ok), g.hold(phase: 2, vertical: v, fingers: f, allowed: ok),
+                g.hold(phase: 4, vertical: v, fingers: 0, allowed: ok), g.hold(phase: 2, vertical: v, fingers: f, allowed: ok)]
+    }
+    check(held(true, 4) == [true, true, true, false], "four fingers up/down held back until it ends")
+    check(held(true, 3) == [false, false, false, false], "three-finger Mission Control passes")
+    check(held(false, 4) == [false, false, false, false], "four-finger desktop swipe passes")
+    check(held(true, 4, false) == [false, false, false, false], "passes when off or in Mission Control")
+    let mc = MissionControlWatcher()
+    check(!mc.isBusy, "Mission Control closed at start")
+    mc.changed(open: true); check(mc.isBusy, "swipe down ignored in Mission Control")
+    mc.changed(open: false); check(mc.isBusy, "and while it is closing")
     check(swipe(-0.4, fingers: 2) == (0, false), "two-finger scroll ignored")
     check(swipe(-0.4, fingers: 5) == (0, false), "five fingers ignored")
     print("\(n) checks passed; spaces on this Mac: \(Spaces.maxPerDisplay)")

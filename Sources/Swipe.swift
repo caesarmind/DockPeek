@@ -5,9 +5,10 @@ let log = Logger(subsystem: "local.dockpeek.app", category: "swipe") // never lo
 
 /// Turns raw finger positions (0...1 across the trackpad) into window steps. Pure logic.
 struct SwipeTracker {
-    enum Output: Equatable { case none, step(Int), finish }
-    private enum State { case idle, watching, swiping, ignoring }
+    enum Output: Equatable { case none, step(Int), finish, up, down }
+    private enum State { case idle, watching, swiping, pulling, ignoring }
     static let firstStep: CGFloat = 0.05, nextStep: CGFloat = 0.22
+    static let pull: CGFloat = 0.2 // deliberate, so resting fingers never trigger it
 
     private var state = State.idle
     private var start: [Int: CGPoint] = [:]
@@ -31,15 +32,27 @@ struct SwipeTracker {
             if touches.count > 4 { state = .ignoring; return .none }
             if Set(touches.keys) != Set(start.keys) { start = touches; return .none }
             let d = move(touches)
-            if abs(d.y) > 0.05, abs(d.y) * 0.65 > abs(d.x) { state = .ignoring; return .none } // Mission Control
+            if abs(d.y) > 0.05, abs(d.y) * 0.65 > abs(d.x) {
+                state = touches.count == 4 ? .pulling : .ignoring // three fingers belong to Mission Control
+                return state == .pulling ? pull(d) : .none
+            }
             guard abs(d.x) >= Self.firstStep else { return .none }
             state = .swiping
             return advance(d.x)
         case .swiping: return advance(move(touches).x)
+        case .pulling: return pull(move(touches))
         }
     }
 
     mutating func cancel() { if state != .idle { state = .ignoring } }
+
+    /// Fires once per swipe, and only while the movement stays mostly vertical.
+    private mutating func pull(_ d: CGPoint) -> Output {
+        guard abs(d.y) >= Self.pull else { return .none }
+        state = .ignoring
+        guard abs(d.y) * 0.65 > abs(d.x) else { return .none }
+        return d.y > 0 ? .up : .down
+    }
 
     private func move(_ t: [Int: CGPoint]) -> CGPoint {
         let d = t.compactMap { k, p in start[k].map { CGPoint(x: p.x - $0.x, y: p.y - $0.y) } }
@@ -54,6 +67,19 @@ struct SwipeTracker {
         if want == 0 || want == steps || (want.signum() == steps.signum() && abs(want) < abs(steps) && abs(dx) > Self.firstStep + CGFloat(abs(steps) - 1) * Self.nextStep - 0.05) { return .none }
         defer { steps = want }
         return .step(want - steps)
+    }
+}
+
+/// Decides which of the Mac's own trackpad swipes to hold back. Pure logic.
+struct SwipeGate {
+    private var holding = false
+
+    /// Decides once, when a swipe begins, then sticks with it so macOS never sees half a gesture.
+    mutating func hold(phase: Int64, vertical: Bool, fingers: Int, allowed: Bool) -> Bool {
+        if phase == 1 { holding = allowed && vertical && fingers == 4 }
+        let now = holding
+        if phase == 4 || phase == 8 { holding = false }
+        return now
     }
 }
 
@@ -87,9 +113,11 @@ struct WindowSet {
     }
 }
 
-/// Swipe left or right with three or four fingers to move through ordinary windows.
+/// Three- or four-finger swipes: left or right moves through ordinary windows,
+/// and four fingers up or down puts the front app in or out of full screen.
 final class SwipeController {
-    private var tap: CFMachPort?
+    private var tap: CFMachPort?, system: CFMachPort?
+    private var gate = SwipeGate(), fingers = 0
     private var tracker = SwipeTracker()
     private let strip = Picker()
     private var session = 0
@@ -98,6 +126,10 @@ final class SwipeController {
     private var set: WindowSet?
     private var timeout: Timer?
     var enabled = true { didSet { if !enabled { cancel() } } }
+    var fullScreenEnabled = true
+    var onVertical: (_ up: Bool) -> Void = { _ in }
+    /// True while Mission Control is open: vertical swipes then belong to macOS.
+    var macOwnsVertical: () -> Bool = { false }
     var onBegin: () -> Void = {}
     // Replaceable so the logic can be tested without permissions.
     var source: () -> WindowSet = WindowSet.visible
@@ -117,12 +149,34 @@ final class SwipeController {
         }, userInfo: Unmanaged.passUnretained(self).toOpaque()) else { return false }
         CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, t, 0), .commonModes)
         tap = t
+        // The Mac's own swipe events (type 30). This one can hold events back, but only
+        // does so for four fingers up or down; everything else passes straight through.
+        if let s = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
+                                     eventsOfInterest: 1 << 30, callback: { _, type, event, ctx in
+            Unmanaged<SwipeController>.fromOpaque(ctx!).takeUnretainedValue().holdBack(type, event) ? nil : Unmanaged.passUnretained(event)
+        }, userInfo: Unmanaged.passUnretained(self).toOpaque()) {
+            CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, s, 0), .commonModes)
+            system = s
+        } else { log.error("could not watch the Mac's own swipes") }
         return true
     }
 
+    private func holdBack(_ type: CGEventType, _ e: CGEvent) -> Bool {
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            gate = SwipeGate()
+            if let system, !CGEvent.tapIsEnabled(tap: system) { CGEvent.tapEnable(tap: system, enable: true) }
+            return false
+        }
+        // Undocumented fields: 123 is the direction (2 = vertical), 132 the phase (1 began, 4 ended, 8 cancelled).
+        let motion = e.getIntegerValueField(CGEventField(rawValue: 123)!), phase = e.getIntegerValueField(CGEventField(rawValue: 132)!)
+        let hold = gate.hold(phase: phase, vertical: motion == 2, fingers: fingers, allowed: fullScreenEnabled && !macOwnsVertical())
+        if phase == 1 { log.notice("Mac swipe: direction=\(motion, privacy: .public) fingers=\(self.fingers, privacy: .public) held=\(hold, privacy: .public)") }
+        return hold
+    }
+
     func stop() {
-        if let tap { CFMachPortInvalidate(tap) }
-        tap = nil; cancel()
+        [tap, system].compactMap { $0 }.forEach { CFMachPortInvalidate($0) }
+        tap = nil; system = nil; gate = SwipeGate(); fingers = 0; cancel()
     }
 
     private func receive(_ type: CGEventType, _ e: CGEvent) {
@@ -130,18 +184,21 @@ final class SwipeController {
             if let tap, !CGEvent.tapIsEnabled(tap: tap) { cancel(); CGEvent.tapEnable(tap: tap, enable: true) }
             return
         }
-        guard enabled, type.rawValue == UInt32(NSEvent.EventType.gesture.rawValue), let n = NSEvent(cgEvent: e) else { return }
+        guard enabled || fullScreenEnabled, type.rawValue == UInt32(NSEvent.EventType.gesture.rawValue), let n = NSEvent(cgEvent: e) else { return }
         var t: [Int: CGPoint] = [:]
         for x in n.allTouches() where x.phase != .ended && x.phase != .cancelled && !x.isResting {
             t[x.identity.hash] = x.normalizedPosition
         }
+        fingers = t.count
         touches(t)
     }
 
     func touches(_ t: [Int: CGPoint]) {
         switch tracker.update(t) {
         case .none: break
-        case .step(let d): active ? move(d) : begin(d)
+        case .step(let d): if enabled { active ? move(d) : begin(d) }
+        case .up: if fullScreenEnabled { onVertical(true) }
+        case .down: if fullScreenEnabled { onVertical(false) }
         case .finish: if active { lifted = true; if set != nil { commit() } }
         }
     }

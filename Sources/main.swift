@@ -5,6 +5,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let picker = Picker()
     lazy var tap = ClickTap(picker: picker)
     let swipe = SwipeController()
+    let missionControl = MissionControlWatcher()
     var item: NSStatusItem!
 
     func applicationDidFinishLaunching(_ n: Notification) {
@@ -13,6 +14,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item.menu = NSMenu(); item.menu?.delegate = self
         tap.enabled = UserDefaults.standard.object(forKey: "enabled") as? Bool ?? true
         swipe.enabled = UserDefaults.standard.object(forKey: "swipe") as? Bool ?? true
+        swipe.fullScreenEnabled = UserDefaults.standard.object(forKey: "fullScreenSwipe") as? Bool ?? true
+        swipe.macOwnsVertical = { [weak self] in self?.missionControl.isBusy ?? false }
+        swipe.onVertical = { [weak self] up in
+            guard let self, !self.missionControl.isBusy else { return }
+            // Off the gesture callback, so a slow app can't hold up input.
+            DispatchQueue.main.async { FullScreen.set(up) }
+        }
         swipe.onBegin = { [weak self] in self?.picker.dismiss() }
         AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
         sync()
@@ -25,8 +33,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let ok = AXIsProcessTrusted()
         if ok && !tap.running { NSLog("DockPeek: click watching started = %d", tap.start() ? 1 : 0) }
         if ok && !swipe.start() { log.error("could not listen for gestures") }
-        if !ok && tap.running { tap.stop(); swipe.stop(); picker.dismiss() }
-        item.button?.appearsDisabled = !tap.running || !(tap.enabled || swipe.enabled)
+        if ok { missionControl.start() }
+        if !ok && tap.running { tap.stop(); swipe.stop(); missionControl.stop(); picker.dismiss() }
+        item.button?.appearsDisabled = !tap.running || !(tap.enabled || swipe.enabled || swipe.fullScreenEnabled)
     }
 
     func menuNeedsUpdate(_ m: NSMenu) {
@@ -39,6 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if m.numberOfItems > 0 { m.addItem(.separator()) }
         add("Show Windows on Dock Click", #selector(toggle), on: tap.enabled)
         add("Swipe Between Windows", #selector(toggleSwipe), on: swipe.enabled)
+        add("Four Fingers Up/Down for Full Screen", #selector(toggleFullScreen), on: swipe.fullScreenEnabled)
         add("Launch at Login", #selector(login), on: SMAppService.mainApp.status == .enabled)
         m.addItem(.separator())
         add("Quit DockPeek", #selector(quit))
@@ -50,6 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc func toggle() { tap.enabled.toggle(); UserDefaults.standard.set(tap.enabled, forKey: "enabled"); picker.dismiss(); sync() }
     @objc func toggleSwipe() { swipe.enabled.toggle(); UserDefaults.standard.set(swipe.enabled, forKey: "swipe"); sync() }
+    @objc func toggleFullScreen() { swipe.fullScreenEnabled.toggle(); UserDefaults.standard.set(swipe.fullScreenEnabled, forKey: "fullScreenSwipe"); sync() }
     @objc func login() {
         do { SMAppService.mainApp.status == .enabled ? try SMAppService.mainApp.unregister() : try SMAppService.mainApp.register() }
         catch { NSApp.activate(); NSAlert(error: error).runModal() }
